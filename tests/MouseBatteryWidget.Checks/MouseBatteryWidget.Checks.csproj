@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../MouseBatteryWidget/BatteryWidget.cs" Link="BatteryWidget.cs" />
+    <Compile Include="../../MouseBatteryWidget/AppearanceSettings.cs" Link="AppearanceSettings.cs" />
+    <Compile Include="../../MouseBatteryWidget/AppearanceDialog.cs" Link="AppearanceDialog.cs" />
+    <Compile Include="../../MouseBatteryWidget/BatteryArtwork.cs" Link="BatteryArtwork.cs" />
+    <Compile Include="../../MouseBatteryWidget/SevenSegmentFont.cs" Link="SevenSegmentFont.cs" />
+    <Compile Include="../../MouseBatteryWidget/FurycubeStatus.cs" Link="FurycubeStatus.cs" />
+    <Compile Include="../../MouseBatteryWidget/LayeredWindow.cs" Link="LayeredWindow.cs" />
+  </ItemGroup>
+</Project>
