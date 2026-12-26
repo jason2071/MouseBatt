@@ -20,8 +20,10 @@ internal sealed class BatteryWidget : Form
     private readonly NotifyIcon tray = new();
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 30_000 };
     private const string StartupName = "Mercury SE Battery Widget";
-    private const string SettingsPath = @"Software\MouseBatteryWidget";
+    internal static string SettingsPath = @"Software\MouseBatteryWidget";
     private MouseSelection selection = LoadSelection();
+    private bool showWidget = LoadFlag("ShowWidget", true);
+    private bool alwaysOnTop = LoadFlag("AlwaysOnTop", false);
     private bool refreshing;
     private Point dragOrigin;
     private bool dragging;
@@ -44,7 +46,7 @@ internal sealed class BatteryWidget : Form
         StartPosition = FormStartPosition.Manual;
         var area = Screen.PrimaryScreen!.WorkingArea;
         Location = new Point(area.Right - Width - 20, area.Bottom - Height - 20);
-        TopMost = false;
+        TopMost = alwaysOnTop;
         ShowInTaskbar = false;
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         MouseDown += (_, e) =>
@@ -65,8 +67,13 @@ internal sealed class BatteryWidget : Form
         MouseCaptureChanged += (_, _) => { if (!Capture) dragging = false; };
 
         var menu = new ContextMenuStrip();
-        var showWidgetItem = new ToolStripMenuItem("Show widget") { CheckOnClick = true, Checked = Visible };
-        showWidgetItem.Click += (_, _) => { if (showWidgetItem.Checked) ShowWidget(); else Hide(); };
+        var showWidgetItem = new ToolStripMenuItem("Show widget") { CheckOnClick = true, Checked = showWidget };
+        showWidgetItem.Click += (_, _) =>
+        {
+            showWidget = showWidgetItem.Checked;
+            SaveFlag("ShowWidget", showWidget);
+            if (showWidget) ShowWidget(); else Hide();
+        };
         VisibleChanged += (_, _) => showWidgetItem.Checked = Visible;
         menu.Items.Add(showWidgetItem);
         menu.Items.Add("Appearance...", null, (_, _) => OpenAppearance());
@@ -94,8 +101,13 @@ internal sealed class BatteryWidget : Form
             mouseMenu.DropDownItems.Add(item);
         }
         menu.Items.Add(mouseMenu);
-        var alwaysOnTopItem = new ToolStripMenuItem("Always on top") { Checked = false, CheckOnClick = true };
-        alwaysOnTopItem.Click += (_, _) => TopMost = alwaysOnTopItem.Checked;
+        var alwaysOnTopItem = new ToolStripMenuItem("Always on top") { Checked = alwaysOnTop, CheckOnClick = true };
+        alwaysOnTopItem.Click += (_, _) =>
+        {
+            alwaysOnTop = alwaysOnTopItem.Checked;
+            TopMost = alwaysOnTop;
+            SaveFlag("AlwaysOnTop", alwaysOnTop);
+        };
         menu.Items.Add(alwaysOnTopItem);
         var startupItem = new ToolStripMenuItem("Start with Windows") { Checked = IsStartupEnabled(), CheckOnClick = true };
         startupItem.Click += (_, _) => SetStartup(startupItem.Checked);
@@ -115,8 +127,21 @@ internal sealed class BatteryWidget : Form
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
     }
 
+    protected override void SetVisibleCore(bool value)
+    {
+        if (!IsHandleCreated && !showWidget)
+        {
+            CreateHandle();
+            BeginInvoke((Action)(async () => await RefreshBatteryAsync()));
+            return;
+        }
+        base.SetVisibleCore(value);
+    }
+
     private void ShowWidget()
     {
+        showWidget = true;
+        SaveFlag("ShowWidget", true);
         Show();
         RenderWidget();
         BringToFront();
@@ -184,6 +209,18 @@ internal sealed class BatteryWidget : Form
     {
         using var key = Registry.CurrentUser.CreateSubKey(SettingsPath);
         key?.SetValue("MouseSelection", (int)value);
+    }
+
+    private static bool LoadFlag(string name, bool fallback)
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(SettingsPath);
+        return key?.GetValue(name) is int value ? value != 0 : fallback;
+    }
+
+    private static void SaveFlag(string name, bool value)
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(SettingsPath);
+        key?.SetValue(name, value ? 1 : 0);
     }
 
     private void OpenAppearance()

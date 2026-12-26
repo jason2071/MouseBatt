@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
 using MouseBatteryWidget;
 
 internal static class Checks
@@ -11,6 +12,8 @@ internal static class Checks
     private static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        BatteryWidget.SettingsPath = @"Software\MouseBatteryWidget.Checks";
+        Registry.CurrentUser.DeleteSubKeyTree(BatteryWidget.SettingsPath, false);
         if (args.Length == 1 && args[0] == "--preview-dialog")
         {
             using var widget = new BatteryWidget();
@@ -35,11 +38,13 @@ internal static class Checks
         FurycubeFrames();
         AppearanceActions();
         ReaderFailure();
+        WidgetPreferences();
         var settings = new AppearanceSettings { TextArgb = Color.Blue.ToArgb(), ShadowOpacity = 13 };
         Assert(JsonSerializer.Deserialize<AppearanceSettings>(JsonSerializer.Serialize(settings)) == settings, "settings serialize without losing colors or opacity");
         Assert((new AppearanceSettings { TextOpacity = -1, BackgroundOpacity = 101 }).Validated() is { TextOpacity: 0, BackgroundOpacity: 100 }, "invalid stored opacity is clamped");
         if (args.Length == 1) Preview(args[0]);
-        Console.WriteLine($"PASS: {assertions} checks (rendering, alpha, Apply/Close/Reset, reader failure and settings).");
+        Registry.CurrentUser.DeleteSubKeyTree(BatteryWidget.SettingsPath, false);
+        Console.WriteLine($"PASS: {assertions} checks (rendering, alpha, Apply/Close/Reset, reader failure, widget preferences and settings).");
     }
 
     private static void Assert(bool condition, string message)
@@ -270,6 +275,40 @@ internal static class Checks
         closeDialog.Start();
         Invoke(widget, "OpenAppearance");
         Assert(opened, "appearance dialog opens while widget is hidden and fully transparent");
+    }
+
+    private static void WidgetPreferences()
+    {
+        using (var key = Registry.CurrentUser.CreateSubKey(BatteryWidget.SettingsPath))
+        {
+            key.SetValue("ShowWidget", 0);
+            key.SetValue("AlwaysOnTop", 1);
+        }
+        using (var widget = new BatteryWidget())
+        {
+            widget.Show();
+            Assert(!widget.Visible, "hidden preference keeps the widget hidden on startup");
+            Assert(widget.TopMost, "always-on-top preference is restored on startup");
+            var menu = Field<NotifyIcon>(widget, "tray").ContextMenuStrip!;
+            var showItem = menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Show widget");
+            var topItem = menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Always on top");
+            Assert(!showItem.Checked && topItem.Checked, "menu reflects saved visibility and topmost preferences");
+            showItem.PerformClick();
+            Assert(widget.Visible && showItem.Checked, "Show widget opens the hidden widget");
+            Assert(Registry.CurrentUser.OpenSubKey(BatteryWidget.SettingsPath)?.GetValue("ShowWidget") is 1, "Show widget persists visibility");
+            showItem.PerformClick();
+            Assert(!widget.Visible && !showItem.Checked, "Hide widget hides the widget");
+            Assert(Registry.CurrentUser.OpenSubKey(BatteryWidget.SettingsPath)?.GetValue("ShowWidget") is 0, "Hide widget persists hidden state");
+            topItem.PerformClick();
+            Assert(!widget.TopMost && !topItem.Checked, "Always on top toggles off");
+            Assert(Registry.CurrentUser.OpenSubKey(BatteryWidget.SettingsPath)?.GetValue("AlwaysOnTop") is 0, "Always on top persists its state");
+        }
+        using (var reopened = new BatteryWidget())
+        {
+            reopened.Show();
+            Assert(!reopened.Visible, "hidden state survives a restart");
+            Assert(!reopened.TopMost, "always-on-top state survives a restart");
+        }
     }
 
     private static void Preview(string path)
